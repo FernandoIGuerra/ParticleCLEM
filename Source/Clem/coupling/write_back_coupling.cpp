@@ -83,8 +83,7 @@ WriteBackCoupling::ForwardCouplingImplementation(ClemContainer& container, const
   BL_PROFILE("clem::WriteBackCoupling::ForwardCoupling()");
   auto& pc = container.Particles();
   AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-    les_new.boxArray() == pc.ParticleBoxArray(lev) &&
-      les_new.DistributionMap() == pc.ParticleDistributionMap(lev),
+    les_new.boxArray() == pc.ParticleBoxArray(lev) && les_new.DistributionMap() == pc.ParticleDistributionMap(lev),
     "ForwardCoupling: LES state must live on the particle grids of this level");
 
   if (!container.IsCellMapValid(lev)) {

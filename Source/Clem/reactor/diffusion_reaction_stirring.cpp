@@ -48,11 +48,11 @@ namespace {
 constexpr amrex::Real never = std::numeric_limits<amrex::Real>::max();
 
 // the time of the next stirring event of a line after t, for a mean spacing
-// dt_stir: exponential, -dt_stir ln(1 - u)
+// dt_stir: exponential, -dt_stir ln(1 - u). Never, if the lines are not stirred
 amrex::Real
-NextStirringTime(const amrex::Real t, const amrex::Real dt_stir)
+NextStirringTime(const amrex::Real t, const amrex::Real dt_stir, const bool stirring)
 {
-  if (!setup::stir_lines || dt_stir >= never) {
+  if (!stirring || dt_stir >= never) {
     return never;
   }
   return t - dt_stir * std::log(1.0 - amrex::Random());
@@ -68,6 +68,15 @@ ClemContainer::DiffusionStirringReactor(const int lev, const amrex::Real dt,
 {
   BL_PROFILE("clem::ClemContainer::DiffusionStirringReactor()");
   AMREX_ALWAYS_ASSERT(m_pc != nullptr);
+
+  LineDiagnostics diag;
+
+  // which processes act (definitions/switches.H); none: the lines are only
+  // transported, nothing to do here
+  const Switches& on = m_switches;
+  if (!on.Any()) {
+    return diag;
+  }
 
   if (!IsCellMapValid(lev)) {
     RebuildCellMap(lev);
@@ -85,7 +94,7 @@ ClemContainer::DiffusionStirringReactor(const int lev, const amrex::Real dt,
   // the eddy sizes of the lines of this level (stirring/eddy_sampling.H)
   const EddyRange range = LevelEddyRange(m_pc->Geom(lev));
 
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!setup::react_lines || HasReactor(),
+  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(!on.reaction || HasReactor(),
                                    "DiffusionStirringReactor: the reactor is not initialized");
 
   // 1 where the cell is covered by level lev + 1: its line is not reacted
@@ -97,13 +106,16 @@ ClemContainer::DiffusionStirringReactor(const int lev, const amrex::Real dt,
                                   m_pc->ParticleBoxArray(lev + 1), m_pc->GetParGDB()->refRatio(lev), 0, 1);
   }
 
-  LineDiagnostics diag;
   auto& line = LineScratch::Get();
 
-  amrex::Real enthalpy_before = 0.0;
-  amrex::Real enthalpy_after  = 0.0;
-  amrex::Real enthalpy_abs    = 0.0;
-  amrex::Real unused          = 0.0;
+  // the energy the line operators conserve, summed over the lines before and
+  // after: sum m e for the constant-volume model, sum m h for the
+  // constant-pressure one (the reaction, at constant volume, conserves e)
+  constexpr bool constant_volume = setup::DiffusionType::constant_volume;
+  amrex::Real energy_before      = 0.0;
+  amrex::Real energy_after       = 0.0;
+  amrex::Real energy_abs         = 0.0;
+  amrex::Real unused             = 0.0;
 
   // the loop ends when less than this fraction of dt is left
   constexpr amrex::Real time_tol = 1.0e-12;
@@ -121,10 +133,10 @@ ClemContainer::DiffusionStirringReactor(const int lev, const amrex::Real dt,
         ++diag.n_skipped;
         continue;
       }
-      line.Enthalpy(enthalpy_before, unused);
+      line.Energy(constant_volume, energy_before, unused);
 
-      const bool react_line = setup::react_lines && !(has_covered && mask(iv) == 1);
-      if (setup::react_lines && !react_line) {
+      const bool react_line = on.reaction && !(has_covered && mask(iv) == 1);
+      if (on.reaction && !react_line) {
         ++diag.n_skip_react;
       }
 
@@ -136,15 +148,18 @@ ClemContainer::DiffusionStirringReactor(const int lev, const amrex::Real dt,
       // smallest eddy it draws, and the time of its first event
       const amrex::Real dt_stir_cell = dt_stir_arr(iv);
       const amrex::Real l_min        = range.Smallest(eta_arr(iv));
-      amrex::Real t_stirring         = NextStirringTime(t_line, dt_stir_cell);
+      amrex::Real t_stirring         = NextStirringTime(t_line, dt_stir_cell, on.stirring);
       int n_events                   = 0;
 
       while (dt - t_line > time_tol * dt) {
-        diffusion.UpdateProperties(line, trans_parm);
-
         // the sub-step: the smallest of the diffusion limit and the time to
-        // the next stirring event, and never beyond the end of the LES step
-        amrex::Real dt_sub          = amrex::min(diffusion.StableSubStep(line, area2), t_stirring - t_line);
+        // the next stirring event, and never beyond the end of the LES step.
+        // Without diffusion nothing limits it but the stirring
+        amrex::Real dt_sub = t_stirring - t_line;
+        if (on.diffusion) {
+          diffusion.UpdateProperties(line, trans_parm);
+          dt_sub = amrex::min(diffusion.StableSubStep(line, area2), dt_sub);
+        }
         const amrex::Real remaining = dt - t_line;
         if (dt_sub >= remaining) {
           dt_sub = remaining;
@@ -158,7 +173,9 @@ ClemContainer::DiffusionStirringReactor(const int lev, const amrex::Real dt,
         // was capped or cut at the end of the LES step)
         const bool stir_now = t_stirring - t_line <= dt_sub;
 
-        DoDiffusion(diffusion, line, dt_sub, area2, diag);
+        if (on.diffusion) {
+          DoDiffusion(diffusion, line, dt_sub, area2, diag);
+        }
         if (react_line) {
           DoReaction(*m_cvode, line, dt_sub, t_line, diag);
         }
@@ -175,7 +192,7 @@ ClemContainer::DiffusionStirringReactor(const int lev, const amrex::Real dt,
             DoStirring(line, SampleEddyStart(line.n_elem, amrex::Random()), n_eddy);
             ++n_events;
           }
-          t_stirring = NextStirringTime(t_line, dt_stir_cell);
+          t_stirring = NextStirringTime(t_line, dt_stir_cell, on.stirring);
         }
       }
 
@@ -192,7 +209,7 @@ ClemContainer::DiffusionStirringReactor(const int lev, const amrex::Real dt,
       diag.total_substeps += n_sub;
       ++diag.n_lines;
 
-      line.Enthalpy(enthalpy_after, enthalpy_abs);
+      line.Energy(constant_volume, energy_after, energy_abs);
       line.Scatter(particles);
     }
   }
@@ -211,10 +228,10 @@ ClemContainer::DiffusionStirringReactor(const int lev, const amrex::Real dt,
   amrex::ParallelDescriptor::ReduceLongSum(diag.stir_events);
   amrex::ParallelDescriptor::ReduceIntMax(diag.max_stir_events);
   amrex::ParallelDescriptor::ReduceLongSum(diag.n_stirred);
-  amrex::ParallelDescriptor::ReduceRealSum(enthalpy_before);
-  amrex::ParallelDescriptor::ReduceRealSum(enthalpy_after);
-  amrex::ParallelDescriptor::ReduceRealSum(enthalpy_abs);
-  diag.drift_enthalpy = (enthalpy_abs > 0.0) ? std::abs(enthalpy_after - enthalpy_before) / enthalpy_abs : 0.0;
+  amrex::ParallelDescriptor::ReduceRealSum(energy_before);
+  amrex::ParallelDescriptor::ReduceRealSum(energy_after);
+  amrex::ParallelDescriptor::ReduceRealSum(energy_abs);
+  diag.drift_energy = (energy_abs > 0.0) ? std::abs(energy_after - energy_before) / energy_abs : 0.0;
 
   if (diag.n_capped > 0) {
     amrex::Warning("CLEM: lines hit setup::max_substeps and were advanced above their stability "

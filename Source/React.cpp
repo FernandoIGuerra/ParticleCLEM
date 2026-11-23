@@ -4,21 +4,26 @@
 #include "PelePhysics.H"
 #include "PeleC.H"
 
+bool
+PeleC::chemistry_active()
+{
+#ifdef PELE_USE_CLEM
+  return ClemPC != nullptr && ClemPC->HasReactor();
+#else
+  return do_react;
+#endif
+}
+
 void
 PeleC::set_typical_values_chem()
 {
+  amrex::Vector<amrex::Real> typical_values_chem(NUM_SPECIES + 1, 1e-10);
   if (use_typical_vals_chem_usr) {
-    reactor->set_typ_vals_ode(typical_values_chem_usr);
-#ifdef PELE_USE_CLEM
-    if (ClemPC != nullptr && ClemPC->HasReactor()) {
-      ClemPC->SetReactorTypicalValues(typical_values_chem_usr);
-    }
-#endif
+    typical_values_chem = typical_values_chem_usr;
   } else {
     const amrex::MultiFab& S_new = get_new_data(State_Type);
     amrex::Real minTemp = S_new.min(UTEMP);
     amrex::Real maxTemp = S_new.max(UTEMP);
-    amrex::Vector<amrex::Real> typical_values_chem(NUM_SPECIES + 1, 1e-10);
 
     for (int sp = 0; sp < NUM_SPECIES; sp++) {
       amrex::Real rhoYs_min = S_new.min(UFS + sp);
@@ -27,14 +32,17 @@ PeleC::set_typical_values_chem()
         0.5 * (rhoYs_min + rhoYs_max), typical_rhoY_val_min);
     }
     typical_values_chem[NUM_SPECIES] = 0.5 * (minTemp + maxTemp);
-    reactor->set_typ_vals_ode(typical_values_chem);
-#ifdef PELE_USE_CLEM
-    // the reactor of the lines takes the same typical values
-    if (ClemPC != nullptr && ClemPC->HasReactor()) {
-      ClemPC->SetReactorTypicalValues(typical_values_chem);
-    }
-#endif
   }
+
+#ifdef PELE_USE_CLEM
+  // a CLEM build has no LES reactor (do_react = 0): only the reactor of the
+  // lines takes the typical values
+  if (ClemPC != nullptr && ClemPC->HasReactor()) {
+    ClemPC->SetReactorTypicalValues(typical_values_chem);
+  }
+#else
+  reactor->set_typ_vals_ode(typical_values_chem);
+#endif
 }
 
 void

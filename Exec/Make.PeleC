@@ -152,7 +152,7 @@ ifeq ($(CLEM_MODEL), TRUE)
   Blocs += $(CLEM_HOME)
   # the modules of the model, one folder each; their files are listed by
   # name in Clem/Make.package
-  Blocs += $(foreach dir, coupling regridding reactor reindexing splicing stirring diffusion multiresolution, $(CLEM_HOME)/$(dir))
+  Blocs += $(foreach dir, definitions coupling regridding reactor reindexing splicing stirring diffusion multiresolution, $(CLEM_HOME)/$(dir))
 endif
 
 # Soot

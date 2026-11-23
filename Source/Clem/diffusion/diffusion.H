@@ -9,8 +9,13 @@
  *
  *   UpdateProperties  the coefficients and driving forces from (rho, T, Y)
  *   StableSubStep     the largest stable sub-step of the line
- *   ComputeRates      the face fluxes, then dY/dt and dT/dt
- *   AdvanceLine       T, Y advanced by dt_sub; rho and eint recovered
+ *   ComputeRates      the face fluxes, then dY/dt and the energy rate
+ *   AdvanceLine       Y and the energy advanced by dt_sub; the element left
+ *                     consistent with its EOS (rho, T, e, p): at constant
+ *                     pressure rho and e follow, at constant volume T and p
+ *
+ * Every model declares `static constexpr bool constant_volume`: the energy it
+ * conserves along the line, e (true) or h (false).
  *
  * area2 is the square of the cross-section of the line, A = V_cell / length.
  *

@@ -44,17 +44,17 @@ PeleC::ProbeClem(const char* tag)
     ClemPC->RebuildCellMap(level);
   }
 
-  const auto print_les = [&](const char* name, const amrex::Array4<const amrex::Real>& s,
-                             const amrex::IntVect& iv) {
+  const auto print_les = [&](const char* name, const amrex::Array4<const amrex::Real>& s,const amrex::IntVect& iv) {
+
     const amrex::Real rho = s(iv, URHO);
     amrex::Real Y[NUM_SPECIES];
     amrex::Real rho_Y_sum = 0.0;
+
     for (int k = 0; k < NUM_SPECIES; ++k) {
       Y[k] = s(iv, UFS + k) / rho;
       rho_Y_sum += s(iv, UFS + k);
     }
-    const amrex::Real kinetic =
-      0.5 * (s(iv, UMX) * s(iv, UMX) + s(iv, UMY) * s(iv, UMY) + s(iv, UMZ) * s(iv, UMZ)) / rho;
+    const amrex::Real kinetic = 0.5 * (s(iv, UMX) * s(iv, UMX) + s(iv, UMY) * s(iv, UMY) + s(iv, UMZ) * s(iv, UMZ)) / rho;
     amrex::Real press = 0.0;
     eos.RTY2P(rho, s(iv, UTEMP), Y, press);
     amrex::AllPrint() << "PROBE " << name << " rho " << rho << " sumY " << rho_Y_sum / rho
@@ -70,8 +70,7 @@ PeleC::ProbeClem(const char* tag)
       if (!bx.contains(iv)) {
         continue;
       }
-      amrex::AllPrint() << "PROBE ---- step " << parent->levelSteps(level) << " level " << level
-                        << " cell " << iv << " : " << tag << '\n';
+      amrex::AllPrint() << "PROBE ---- step " << parent->levelSteps(level) << " level " << level << " cell " << iv << " : " << tag << '\n';
       print_les("  LES old ", S_old.const_array(mfi), iv);
       print_les("  LES new ", S_new.const_array(mfi), iv);
 

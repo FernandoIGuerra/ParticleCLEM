@@ -25,6 +25,16 @@ PeleC::InitializeClem(const std::string& restart_dir)
   ClemPC = std::make_unique<clem::ClemContainer>();
   ClemPC->Define(parent);
 
+  // the processes along the lines, clem.do_* (definitions/switches.H)
+  const clem::Switches switches = clem::Switches::FromInputs();
+  ClemPC->SetSwitches(switches);
+  switches.Print();
+  if (switches.stirring && !do_les) {
+    amrex::Print() << "CLEM: WARNING: clem.do_stirring = 1 without the LES closure: nu_T = 0, "
+                      "the lines are never stirred"
+                   << std::endl;
+  }
+
   // at a restart (post_restart, every level restored) the lines come back
   // from the checkpoint; a checkpoint without them (pure PeleC, or written
   // before CLEM had a restart) seeds them from its LES state, as a new run
@@ -71,14 +81,16 @@ PeleC::InitializeClem(const std::string& restart_dir)
   // the grids the lines are filed under, to tell when an AMR regrid moves them
   ClemPC->RememberGrids();
 
-  // the reactor of the elements: CLEM works only with CVODE
-  AMREX_ALWAYS_ASSERT_WITH_MESSAGE(chem_integrator == "ReactorCvode",
-                                   "CLEM needs pelec.chem_integrator = ReactorCvode");
-  ClemPC->InitializeReactor();
+  // the reactor of the elements, only if they react: CLEM works only with CVODE
+  if (switches.reaction) {
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(chem_integrator == "ReactorCvode",
+                                     "clem.do_reaction = 1 needs pelec.chem_integrator = ReactorCvode");
+    ClemPC->InitializeReactor();
 
-  // its typical values follow PeleC's (use_typ_vals_chem): set now, refreshed
-  // whenever PeleC refreshes its own
-  if (use_typical_vals_chem) {
-    set_typical_values_chem();
+    // its typical values (use_typ_vals_chem): set now, refreshed with the
+    // period and at the regrids of PeleC (chemistry_active)
+    if (use_typical_vals_chem) {
+      set_typical_values_chem();
+    }
   }
 }

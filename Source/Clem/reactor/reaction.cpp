@@ -24,7 +24,8 @@ using pele::physics::reactions::ReactorCvode;
 using pele::physics::reactions::ReactorTypes;
 
 // the element is advanced at constant volume: rho and e are held, Y_k and T
-// advance, so nothing but the line changes after the reaction
+// advance, and the pressure rises with them (DoReaction recomputes it), as
+// PeleC's own e reactor treats an LES cell
 static_assert(setup::reactor_type == ReactorTypes::e_reactor_type,
               "CLEM: only the constant-volume reactor (e_reactor_type) is supported");
 
@@ -62,10 +63,18 @@ void
 DoReaction(ReactorCvode& reactor, LineScratch& line, const amrex::Real dt_sub, const amrex::Real time,
            LineDiagnostics& diag)
 {
+  auto eos = pele::physics::PhysicsType::eos();
+
   for (int l = 0; l < line.n_elem; ++l) {
     // rho and eint held; Y and T of the element advanced in place
-    const int rhs_evals = reactor.ReactClem<setup::reactor_type>(
-      line.rho[l], &line.Y[l * NUM_SPECIES], line.T[l], line.eint[l], dt_sub, time);
+    amrex::Real* Y = &line.Y[l * NUM_SPECIES];
+    const int rhs_evals =
+      reactor.ReactClem<setup::reactor_type>(line.rho[l], Y, line.T[l], line.eint[l], dt_sub, time);
+
+    // the pressure of the element after the reaction: p(rho, T, Y), so the
+    // next operator, and ForwardCoupling at the next step, start from its
+    // true state and do not expand it back to the pressure it had before
+    eos.RTY2P(line.rho[l], line.T[l], Y, line.press[l]);
 
     diag.rhs_evals += rhs_evals;
     diag.max_rhs_evals = amrex::max<int>(diag.max_rhs_evals, rhs_evals);

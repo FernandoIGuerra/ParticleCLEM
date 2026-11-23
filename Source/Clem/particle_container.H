@@ -50,6 +50,7 @@
 #include "ReactorBase.H"
 
 #include "particle_index.H"
+#include "switches.H"
 
 namespace pele::physics::reactions {
 class ReactorCvode;
@@ -72,9 +73,10 @@ struct LineDiagnostics
                                   // their stability limit
   amrex::Long n_clipped      = 0; // elements where a Y_k < -clip_tol had to be floored
   amrex::Real max_neg_Y      = 0.0; // the worst negative Y_k floored
-  // | sum m h after - before | / sum m |h| : at constant pressure the enthalpy
-  // of a line, not its internal energy, is what diffusion must conserve
-  amrex::Real drift_enthalpy = 0.0;
+  // | sum m E after - before | / sum m |E| over the line operators, E the
+  // energy the diffusion model conserves: e at constant volume (round-off),
+  // h = e + p / rho at constant pressure
+  amrex::Real drift_energy   = 0.0;
   amrex::Long n_reacted      = 0; // elements reacted, summed over the sub-steps
   amrex::Long n_skip_react   = 0; // lines of covered cells not reacted (setup::skip_covered)
   amrex::Long rhs_evals      = 0; // CVODE RHS evaluations over all the elements: the cost
@@ -194,6 +196,11 @@ public:
 
   bool HasReactor() const { return m_cvode != nullptr; }
 
+  // ---- the processes along the lines (definitions/switches.H) ---------------------
+
+  void SetSwitches(const Switches& switches) { m_switches = switches; }
+  const Switches& GetSwitches() const { return m_switches; }
+
   // ---- plotting (particle_plot.cpp) ----------------------------------------------
 
   // The particles go NEXT to the LES plotfile `grid_plotfile`, not inside it,
@@ -245,6 +252,8 @@ private:
   // the reactor of the elements; m_cvode is the same object, as ReactorCvode
   std::unique_ptr<pele::physics::reactions::ReactorBase> m_reactor;
   pele::physics::reactions::ReactorCvode* m_cvode = nullptr;
+  // which processes act along the lines
+  Switches m_switches;
   // one map per AMR level, keyed by grid index
   amrex::Vector<CellVectors> m_cell_vectors;
   amrex::Vector<int> m_cell_map_valid; // per level; int, since Vector<bool> has no references

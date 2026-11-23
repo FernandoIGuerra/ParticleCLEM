@@ -382,6 +382,16 @@ PeleC::read_params()
   amrex::Print() << "CLEM: WARNING: no LES in 2D, nu_T = 0: the lines are not stirred"
                  << std::endl;
 #endif
+
+  // The LES of a CLEM build never reacts: the chemistry is on the lines
+  // (clem.do_reaction). Off here, every do_react path of PeleC (its reactor,
+  // I_R, Reactions_Type in the checkpoint) is skipped
+  if (do_react) {
+    amrex::Print() << "CLEM: pelec.do_react = 1 ignored, the LES does not react; the lines "
+                      "react with clem.do_reaction"
+                   << std::endl;
+    do_react = false;
+  }
 #endif
 
   if ((do_les || use_explicit_filter) && (AMREX_SPACEDIM != 3)) {
@@ -1188,7 +1198,7 @@ PeleC::post_timestep(int iteration)
   }
 
   if (
-    do_react && use_typical_vals_chem &&
+    chemistry_active() && use_typical_vals_chem &&
     parent->levelSteps(0) % reset_typical_vals_int == 0) {
     set_typical_values_chem();
   }
@@ -1263,7 +1273,7 @@ PeleC::post_regrid(int lbase, int /*new_finest*/)
   amrex::ignore_unused(lbase);
 #endif
 
-  if ((do_react) && (use_typical_vals_chem)) {
+  if (chemistry_active() && use_typical_vals_chem) {
     set_typical_values_chem();
   }
 
@@ -1282,7 +1292,8 @@ PeleC::post_init(amrex::Real /*stop_time*/)
   amrex::Real dtlev = parent->dtLevel(level);
   amrex::Real cumtime = parent->cumTime();
 
-  // Fill Reactions_Type data based on initial dt
+  // Fill Reactions_Type data based on initial dt. A CLEM build never gets
+  // here (do_react = 0, read_params): its lines start in InitializeClem below
   if (do_react) {
 
     bool react_init = true;
@@ -1290,11 +1301,7 @@ PeleC::post_init(amrex::Real /*stop_time*/)
       set_typical_values_chem();
     }
 
-#ifdef PELE_USE_CLEM
-    AdvanceClem(cumtime, dtlev, react_init);
-#else
     react_state(cumtime, dtlev, react_init);
-#endif
   }
 
   if (level > 0) {

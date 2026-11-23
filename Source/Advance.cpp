@@ -103,8 +103,9 @@ PeleC::do_mol_advance(
 
   int nGrow_FP_border = numGrow() + nGrowF;
 #ifdef PELE_USE_SPRAY
-  const int spray_state_ghosts = sprayStateGhosts(amr_ncycle);
-  nGrow_FP_border = amrex::max<int>(nGrow_FP_border, spray_state_ghosts);
+  const int spray_state_ghosts  = sprayStateGhosts(amr_ncycle);
+  nGrow_FP_border               = amrex::max<int>(nGrow_FP_border, spray_state_ghosts);
+  
   AMREX_ASSERT(Sborder.nGrow() >= nGrow_FP_border);
 #endif
 
@@ -172,27 +173,45 @@ PeleC::do_mol_advance(
   // U^{n+1.**} = 0.5*(U^n + U^{n+1,*}) + 0.5*dt*S^{n+1} = U^n + 0.5*dt*S^n +
   // 0.5*dt*S^{n+1} + 0.5*dt*I_R
   amrex::MultiFab::LinComb(S_new, 0.5, Sborder, 0, 0.5, S_old, 0, 0, NVAR, 0);
-  amrex::MultiFab::Saxpy(
-    S_new, 0.5 * dt, molSrc, 0, 0, NVAR,
-    0); //  NOTE: If I_R=0, we are done and U_new is the final new-time state
+  amrex::MultiFab::Saxpy(S_new, 0.5 * dt, molSrc, 0, 0, NVAR,0); 
+  //  NOTE: If I_R=0, we are done and U_new is the final new-time state
 
+#ifdef PELE_USE_CLEM
+  // ---- CLEM path -------------------------------------------------------------
+  // The LES does not react (do_react = 0, PeleC::read_params): I_R = 0 and
+  // U^{n+1,**} = U^n + dt*F_AD. The lines diffuse, stir and react (clem.do_*)
+  // and return rho Y_k and rho e to the LES: U^{n+1}. One MOL iteration only
+  // (PeleC::InitializeClem)
+
+  // F_{AD} = (1/dt)(U^{n+1,**} - U^n) = 0.5*(S^{n}+S^{n+1})
+  amrex::MultiFab::LinComb(molSrc, 1.0 / dt, S_new, 0, -1.0 / dt, S_old, 0, 0, NVAR, 0);
+
+  AdvanceClem(time, dt, molSrc);
+
+  computeTemp(S_new, 0);
+
+  set_body_state(S_new);
+
+  if (clem::setup::check_mass_flux) {
+    CheckClemMassFlux(dt);
+  }
+
+  return dt;
+
+#else
+  // ---- PeleC path ------------------------------------------------------------
   if (do_react) {
     amrex::MultiFab::Saxpy(S_new, 0.5 * dt, I_R, 0, FirstSpec, NUM_SPECIES, 0);
     amrex::MultiFab::Saxpy(S_new, 0.5 * dt, I_R, NUM_SPECIES, Eden, 1, 0);
 
     // F_{AD} = (1/dt)(U^{n+1,**} - U^n) - I_R = 0.5*(S^{n}+S^{n+1}(which is a
     // guess!))
-    amrex::MultiFab::LinComb(
-      molSrc, 1.0 / dt, S_new, 0, -1.0 / dt, S_old, 0, 0, NVAR, 0);
+    amrex::MultiFab::LinComb(molSrc, 1.0 / dt, S_new, 0, -1.0 / dt, S_old, 0, 0, NVAR, 0);
     amrex::MultiFab::Subtract(molSrc, I_R, 0, FirstSpec, NUM_SPECIES, 0);
     amrex::MultiFab::Subtract(molSrc, I_R, NUM_SPECIES, Eden, 1, 0);
 
     // Compute I_R and U^{n+1} = U^n + dt*(F_{AD} + I_R)
-#ifdef PELE_USE_CLEM
-    AdvanceClem(time, dt, false, &molSrc);
-#else
     react_state(time, dt, false, &molSrc);
-#endif
   }
 
   computeTemp(S_new, 0);
@@ -204,14 +223,12 @@ PeleC::do_mol_advance(
                        << mol_iter << " of " << mol_iters << ")" << std::endl;
       }
 
-      FillPatcherFill(
-        Sborder, 0, NVAR, nGrow_FP_border, time + dt, State_Type, 0);
+      FillPatcherFill( Sborder, 0, NVAR, nGrow_FP_border, time + dt, State_Type, 0);
       reflux_factor = mol_iter == mol_iters ? 0.5 : 0;
       getMOLSrcTerm(Sborder, molSrc_new, time, dt, reflux_factor);
 
       // F_{AD} = (1/2)(molSrc_old + molSrc_new)
-      amrex::MultiFab::LinComb(
-        molSrc, 0.5, molSrc_old, 0, 0.5, molSrc_new, 0, 0, NVAR, 0);
+      amrex::MultiFab::LinComb(molSrc, 0.5, molSrc_old, 0, 0.5, molSrc_new, 0, 0, NVAR, 0);
 
       // Compute I_R and U^{n+1} = U^n + dt*(F_{AD} + I_R)
       react_state(time, dt, false, &molSrc);
@@ -222,13 +239,8 @@ PeleC::do_mol_advance(
 
   set_body_state(S_new);
 
-#ifdef PELE_USE_CLEM
-  if (clem::setup::check_mass_flux) {
-    CheckClemMassFlux(dt);
-  }
-#endif
-
   return dt;
+#endif
 }
 
 amrex::Real

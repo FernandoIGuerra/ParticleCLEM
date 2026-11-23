@@ -56,25 +56,32 @@ struct LineScratch
   amrex::Vector<amrex::Real> rho;
   amrex::Vector<amrex::Real> T;
   amrex::Vector<amrex::Real> eint;
-  amrex::Vector<amrex::Real> press; // held constant along the sub-steps
+  // the element pressure, p(rho, T, Y) after every operator: held by the
+  // constant-pressure diffusion, recomputed by the constant-volume one and
+  // after the reaction
+  amrex::Vector<amrex::Real> press;
   amrex::Vector<amrex::Real> Y;
 
   // derived state, recomputed from (rho, T, Y) every sub-step
   amrex::Vector<amrex::Real> X;          // mole fractions
-  amrex::Vector<amrex::Real> cp;         // mixture Cp
-  amrex::Vector<amrex::Real> cp_k;       // species Cp_k
+  amrex::Vector<amrex::Real> cp;         // mixture Cp (constant pressure)
+  amrex::Vector<amrex::Real> cp_k;       // species Cp_k (constant pressure)
+  amrex::Vector<amrex::Real> cv;         // mixture Cv (constant volume)
+  amrex::Vector<amrex::Real> h_k;        // species enthalpies h_k (constant volume)
   amrex::Vector<amrex::Real> w_bar;      // mean molecular weight
   amrex::Vector<amrex::Real> rho_d;      // rho * (rho D_k W_k / W)
   amrex::Vector<amrex::Real> rho_lambda; // rho * lambda
 
   // face fluxes
   amrex::Vector<amrex::Real> flux_species;      // corrected species flux S_k
-  amrex::Vector<amrex::Real> flux_heat;         // conduction (rho lambda) dT/dm
-  amrex::Vector<amrex::Real> flux_interspecies; // sum_k Cp_k S_k dT/dm
+  amrex::Vector<amrex::Real> flux_heat;         // conduction (rho lambda) dT/dm; at
+                                                // constant volume + sum_k h_k S_k
+  amrex::Vector<amrex::Real> flux_interspecies; // sum_k Cp_k S_k dT/dm (constant pressure)
 
   // rates of the current sub-step
   amrex::Vector<amrex::Real> dY_dt;
-  amrex::Vector<amrex::Real> dT_dt;
+  amrex::Vector<amrex::Real> dT_dt; // constant pressure
+  amrex::Vector<amrex::Real> de_dt; // constant volume
 
   // the triplet map of a stirring event: the source of every place of the
   // segment, and the copy of the segment it is permuted through
@@ -100,17 +107,20 @@ struct LineScratch
     eint.resize(n);
     press.resize(n);
     cp.resize(n);
+    cv.resize(n);
     w_bar.resize(n);
     rho_lambda.resize(n);
     flux_heat.resize(n);
     flux_interspecies.resize(n);
     dT_dt.resize(n);
+    de_dt.resize(n);
     stir_source.resize(n);
     stir_int.resize(n);
 
     Y.resize(n_spec);
     X.resize(n_spec);
     cp_k.resize(n_spec);
+    h_k.resize(n_spec);
     rho_d.resize(n_spec);
     flux_species.resize(n_spec);
     dY_dt.resize(n_spec);
@@ -152,32 +162,37 @@ struct LineScratch
     return true;
   }
 
-  // write (rho, vol, T, eint, Y) back, and lem_index = the place of the
-  // element on the line, which stirring may have changed. The mass and the
-  // pressure of an element are not changed by the line operators; its
-  // density is, so its volume follows as mass / rho
+  // write (rho, vol, T, eint, p, Y) back, and lem_index = the place of the
+  // element on the line, which stirring may have changed. The mass of an
+  // element is not changed by the line operators; its volume follows as
+  // mass / rho (constant at constant volume). The pressure is written so that
+  // the particle leaves consistent with its EOS: ForwardCoupling starts the
+  // isentropic relaxation of the next step from it
   void Scatter(ParticleType* particles) const
   {
     for (int l = 0; l < n_elem; ++l) {
-      auto& p                = particles[particle_index[l]];
+      auto& p                     = particles[particle_index[l]];
       p.idata(IntData::lem_index) = l;
-      p.rdata(RealData::rho)  = rho[l];
-      p.rdata(RealData::vol)  = mass[l] / rho[l];
-      p.rdata(RealData::T)    = T[l];
-      p.rdata(RealData::eint) = eint[l];
+      p.rdata(RealData::rho)      = rho[l];
+      p.rdata(RealData::vol)      = mass[l] / rho[l];
+      p.rdata(RealData::T)        = T[l];
+      p.rdata(RealData::eint)     = eint[l];
+      p.rdata(RealData::press)    = press[l];
       for (int k = 0; k < NUM_SPECIES; ++k) {
         p.rdata(RealData::Y0 + k) = Y[l * NUM_SPECIES + k];
       }
     }
   }
 
-  // sum m h and sum m |h| of the gathered line, h = e + p / rho
-  void Enthalpy(amrex::Real& sum, amrex::Real& sum_abs) const
+  // sum m E and sum m |E| of the gathered line, for the energy E the line
+  // operators conserve: the internal energy e at constant volume, the
+  // enthalpy h = e + p / rho at constant pressure
+  void Energy(const bool constant_volume, amrex::Real& sum, amrex::Real& sum_abs) const
   {
     for (int l = 0; l < n_elem; ++l) {
-      const amrex::Real h = eint[l] + press[l] / rho[l];
-      sum += mass[l] * h;
-      sum_abs += mass[l] * std::abs(h);
+      const amrex::Real E = constant_volume ? eint[l] : eint[l] + press[l] / rho[l];
+      sum += mass[l] * E;
+      sum_abs += mass[l] * std::abs(E);
     }
   }
 };

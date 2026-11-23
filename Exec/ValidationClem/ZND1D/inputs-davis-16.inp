@@ -1,0 +1,74 @@
+# ------------------  ZND1D: planar CJ detonation, pure PeleC  ------------------
+# ValidationSetup.MD: 2H2 + O2 + 3.76 Ar at 20 kPa, 295 K, Delta_i = 240 um.
+# Shock-attached frame: the fresh mixture enters at the left at u = D_CJ, the
+# leading shock is held at the centre, zero-gradient outflow at the right.
+# Reactive Euler (no viscosity, conduction or diffusion), as the ZND solution.
+# Initial state: the ZND profile of znd.py with the same mechanism (Davis):
+#   python3 znd.py --mech ../../../Submodules/PelePhysics/Mechanisms/Davis/mechanism.yaml \
+#                  --X "H2:2,O2:1,AR:3.76" --p 20e3 --T 295 --length 0.06 --out znd_davis.dat
+# Run from a subfolder (run_davis_16/), on 64 ranks:
+#   mpirun -np 64 ../PeleC2d.gnu.MPI.ex ../inputs-davis-16.inp
+max_step  = 1000000
+stop_time = 4.5e-4            # 450 us, to reach the steady state
+
+# PROBLEM SIZE & GEOMETRY: 417 Delta_i = 10.008 cm long, 16 cells per Delta_i
+# (dx = 15 um), 8 cells high between slip walls (quasi-1D)
+geometry.is_periodic = 0 0
+geometry.coord_sys   = 0
+geometry.prob_lo     = 0.0     0.0
+geometry.prob_hi     = 10.008  0.012
+amr.n_cell           = 6672    8
+
+pelec.lo_bc = "Hard"     "SlipWall"   # Hard: the inflow of bcnormal (prob.H)
+pelec.hi_bc = "FOExtrap" "SlipWall"
+
+# WHICH PHYSICS: reactive Euler
+pelec.do_hydro     = 1
+pelec.do_mol       = 1        # MOL, one iteration: the integrator of the CLEM runs
+pelec.mol_iters    = 1
+pelec.diffuse_vel  = 0
+pelec.diffuse_temp = 0
+pelec.diffuse_spec = 0
+pelec.diffuse_enth = 0
+pelec.do_react     = 1
+pelec.chem_integrator = "ReactorCvode"
+cvode.solve_type      = denseAJ_direct
+
+# TIME STEP CONTROL
+pelec.cfl         = 0.3
+pelec.init_shrink = 0.1
+pelec.change_max  = 1.05
+pelec.dt_cutoff   = 5.e-20
+
+# DIAGNOSTICS & VERBOSITY
+pelec.sum_interval = 100
+pelec.v            = 1
+amr.v              = 1
+amr.data_log       = datlog
+
+# REFINEMENT: none, a uniform grid; boxes of 104 cells, 65 boxes for 64 ranks
+amr.max_level       = 0
+amr.blocking_factor = 8
+amr.max_grid_size   = 104 8
+
+# CHECKPOINT FILES
+amr.checkpoint_files_output = 1
+amr.check_file              = chk
+amr.check_per               = 2.25e-4      # 225 and 450 us only
+
+# PLOTFILES
+amr.plot_files_output = 1
+amr.plot_file         = plt
+amr.plot_per          = 2.25e-4      # 225 and 450 us only (plus t = 0)
+amr.plot_vars         = density Temp
+amr.derive_plot_vars  = x_velocity pressure MachNumber
+pelec.plot_massfrac   = 1
+pelec.plot_rhoy       = 0
+
+# PROBLEM: the ZND table (CGS) and the leading shock at t = 0 (the centre)
+prob.znd_file = ../znd_davis.dat
+prob.x_shock  = 5.004
+
+# no embedded boundary
+eb2.geom_type = "all_regular"
+amrex.signal_handling = 0

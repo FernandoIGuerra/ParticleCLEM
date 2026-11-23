@@ -14,6 +14,14 @@ CEXE_sources += advance_clem.cpp
 CEXE_sources += probe.cpp
 CEXE_sources += restart_clem.cpp
 
+# definitions/: the options of each choice of setup.H
+CEXE_headers += coupling_model.H
+CEXE_headers += regridder_model.H
+CEXE_headers += reindexer_model.H
+CEXE_headers += diffusion_model.H
+CEXE_headers += les_model.H
+CEXE_headers += switches.H
+
 # coupling/
 CEXE_headers += coupling.H
 CEXE_headers += write_back_coupling.H
@@ -50,8 +58,10 @@ CEXE_sources += post_timestep.cpp
 
 # diffusion/
 CEXE_headers += diffusion.H
-CEXE_headers += mixture_averaged_diffusion.H
-CEXE_sources += mixture_averaged_diffusion.cpp
+CEXE_headers += mixture_averaged_constant_pressure.H
+CEXE_sources += mixture_averaged_constant_pressure.cpp
+CEXE_headers += mixture_averaged_constant_volume.H
+CEXE_sources += mixture_averaged_constant_volume.cpp
 
 # reactor/
 CEXE_headers += line_operators.H

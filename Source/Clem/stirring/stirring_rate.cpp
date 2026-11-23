@@ -15,8 +15,12 @@
 namespace clem {
 
 StirringDiagnostics
-StirringRate(const amrex::MultiFab& nu_t, const amrex::MultiFab& eta, amrex::MultiFab& lambda,
-             amrex::MultiFab& dt_stir, const amrex::Geometry& geom, const amrex::Real dt)
+StirringRate( const amrex::MultiFab& nu_t, 
+              const amrex::MultiFab& eta, 
+              amrex::MultiFab& lambda,
+              amrex::MultiFab& dt_stir, 
+              const amrex::Geometry& geom, 
+              const amrex::Real dt)
 {
   BL_PROFILE("clem::StirringRate()");
 

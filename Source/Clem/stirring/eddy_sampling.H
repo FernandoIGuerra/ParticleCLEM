@@ -65,12 +65,11 @@ LevelEddyRange(const amrex::Geometry& geom)
 {
   const auto cell_size = geom.CellSizeArray();
   EddyRange range;
-  range.line_length = cell_size[0];
-  range.l_particle  = range.line_length / static_cast<amrex::Real>(setup::n_lem);
-  const amrex::Real filter_size =
-    std::pow(AMREX_D_TERM(cell_size[0], *cell_size[1], *cell_size[2]), 1.0 / AMREX_SPACEDIM);
-  range.delta      = amrex::min(filter_size, range.line_length);
-  range.l_resolved = static_cast<amrex::Real>(setup::stirring_min_elements) * range.l_particle;
+  range.line_length             = cell_size[0];
+  range.l_particle              = range.line_length / static_cast<amrex::Real>(setup::n_lem);
+  const amrex::Real filter_size =  std::pow(AMREX_D_TERM(cell_size[0], *cell_size[1], *cell_size[2]), 1.0 / AMREX_SPACEDIM);
+  range.delta                   = amrex::min(filter_size, range.line_length);
+  range.l_resolved              = static_cast<amrex::Real>(setup::stirring_min_elements) * range.l_particle;
   return range;
 }
 

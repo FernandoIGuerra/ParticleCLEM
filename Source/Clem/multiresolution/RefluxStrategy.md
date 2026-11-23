@@ -44,7 +44,7 @@ The LES does not advance the species: the species part of the MOL source is zero
 | `initialize_clem.cpp`, `advance_clem.cpp` | `PeleC::InitializeClem`, `PeleC::AdvanceClem` |
 | `mass_flux.{H,cpp}` | per-level face mass flux of the MOL step, and its check |
 | `coupling/` | `Coupling` base, `WriteBackCoupling` |
-| `diffusion/` | `Diffusion` base, `MixtureAveragedDiffusion` |
+| `diffusion/` | `Diffusion` base, `MixtureAveragedConstantVolume`, `MixtureAveragedConstantPressure` |
 | `reactor/react.cpp` | the sub-step loop `DiffusionStirringReactor` |
 | `splicing/splicer.{H,cpp}` | the splice |
 | `reindexing/` | ordering policies $\Sigma^+$, $\Sigma^-$, alternating |

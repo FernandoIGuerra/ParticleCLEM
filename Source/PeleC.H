@@ -211,13 +211,10 @@ public:
   // checkpoint (initialize_clem.cpp)
   void InitializeClem(const std::string& restart_dir = "");
 
-  // The step of the CLEM model: it replaces react_state in the MOL advance
+  // The step of the CLEM model, the CLEM path of the MOL advance after the
+  // corrector; f_ad is the advection-diffusion forcing F_AD of the step
   // (advance_clem.cpp)
-  void AdvanceClem(
-    amrex::Real time,
-    amrex::Real dt,
-    bool react_init = false,
-    amrex::MultiFab* aux_src = nullptr);
+  void AdvanceClem(amrex::Real time, amrex::Real dt, const amrex::MultiFab& f_ad);
 
   // The CLEM side of an AMR regrid (multiresolution/post_regrid.cpp): the new
   // cells of this level take the LES state of their coarse parent, and the
@@ -225,6 +222,7 @@ public:
   void SetNewCellsFromCoarse(
     const amrex::BoxArray* old_grids,
     const amrex::DistributionMapping* old_dmap);
+    
   void PostRegridClem(int lbase);
 
   // The coarse/fine sync of the CLEM lines, from post_timestep
@@ -310,6 +308,11 @@ public:
   extend_signed_distance(amrex::MultiFab* signDist, amrex::Real extendFactor);
 
   void set_typical_values_chem();
+
+  // Does the run integrate chemistry: the LES (do_react) in a pure PeleC
+  // build, the CLEM lines (clem.do_reaction) in a CLEM build. Gates the
+  // typical values of the chemistry
+  static bool chemistry_active();
 
   // Proceed with next timestep?
   int okToContinue() override;

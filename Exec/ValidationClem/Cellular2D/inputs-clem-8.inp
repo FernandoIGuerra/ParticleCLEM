@@ -1,0 +1,95 @@
+# ------------------  Cellular2D with CLEM: 2D cellular detonation  ------------------
+# Weakly unstable mixture of the reference (Sankar et al., Sec. 4.2.3 and Table 2):
+#   2H2 + O2 + 3.76 Ar at 20 kPa, 295 K; Delta_i = 240 um, D_CJ = 1804 m/s,
+#   p_VN = 585.8 kPa, T_VN = 1937 K, theta_eff = 3.2; experimental cell width
+#   6.7 +- 0.7 mm, simulated 4.3 mm (24 pts/Delta_i).
+# Shock-attached frame: the fresh mixture enters at the left at u = D_CJ, a
+# zero-gradient outflow at the right, slip walls at the bottom and the top.
+# t = 0: the ZND profile (../ZND1D/znd.py, Davis) stacked over the width, the
+# shock at 10 Delta_i, and circular hot spots of 10 p_0, 10 T_0 on the shock.
+# Every step (prob.cpp): smoke_foil.bin, the numerical smoke foil (peak p of the
+# lab-frame columns), and front.dat, the leading-shock position and max p.
+# Reactive Euler, as the reference: no molecular transport; on the lines only
+# the reaction; no stirring (no LES closure in 2D, nu_T = 0).
+# Coarse: 8 cells per Delta_i (dx = 30 um), n_lem = 12 elements per line
+# (Source/Clem/setup.H): 2.5 um per element, 96 elements per Delta_i.
+# Run from a subfolder (run_clem_8/), on 64 ranks:
+#   mpirun -np 64 ../PeleC2d.gnu.MPI.ex ../inputs-clem-8.inp
+max_step  = 10000000
+stop_time = 3.5e-4            # 350 us: ~2500 Delta_i of travel, the end of the smoke foils of
+                              # the reference (Fig. 18); its conclusion asks >= 500 us
+
+# PROBLEM SIZE & GEOMETRY: Lx = 64.5 Delta_i (the reference), Ly = 70 Delta_i
+# (the reference has 93.8); 8 cells per Delta_i = 240 um, dx = 30 um
+geometry.is_periodic = 0 0
+geometry.coord_sys   = 0
+geometry.prob_lo     = 0.0    0.0
+geometry.prob_hi     = 1.548  1.68
+amr.n_cell           = 516    560
+
+pelec.lo_bc = "Hard"     "SlipWall"   # Hard: the inflow of bcnormal (prob.H)
+pelec.hi_bc = "FOExtrap" "SlipWall"
+
+# WHICH PHYSICS: reactive Euler on the LES
+pelec.do_hydro     = 1
+pelec.do_mol       = 1        # CLEM: MOL with one iteration
+pelec.mol_iters    = 1
+pelec.diffuse_vel  = 0
+pelec.diffuse_temp = 0
+pelec.diffuse_spec = 0
+pelec.diffuse_enth = 0
+pelec.do_react     = 0        # the LES does not react in a CLEM build
+pelec.chem_integrator = "ReactorCvode"
+cvode.solve_type      = denseAJ_direct
+
+# CLEM: the processes on the lines (Source/Clem/definitions/switches.H)
+clem.do_diffusion = 0         # reactive Euler: no molecular diffusion
+clem.do_stirring  = 0         # no LES closure in 2D
+clem.do_reaction  = 1
+clem.particle_plot_every = 0  # no particle plotfiles: 3.5 M elements, ~0.7 GB each
+
+# TIME STEP CONTROL
+pelec.cfl         = 0.3
+pelec.init_shrink = 0.1
+pelec.change_max  = 1.05
+pelec.dt_cutoff   = 5.e-20
+
+# DIAGNOSTICS & VERBOSITY
+pelec.sum_interval = 100
+pelec.v            = 1
+amr.v              = 1
+amr.data_log       = datlog
+
+# REFINEMENT: none, a uniform grid; 289 k cells in boxes of <= 32 x 32,
+# ~5 boxes per rank on 64 ranks
+amr.max_level       = 0
+amr.blocking_factor = 4
+amr.max_grid_size   = 32
+
+# CHECKPOINT FILES (the lines included): every 100 us
+amr.checkpoint_files_output = 1
+amr.check_file              = chk
+amr.check_per               = 1.0e-4
+
+# PLOTFILES: every 25 us
+amr.plot_files_output = 1
+amr.plot_file         = plt
+amr.plot_per          = 2.5e-5
+amr.plot_vars         = density Temp
+amr.derive_plot_vars  = x_velocity y_velocity pressure MachNumber magvort
+pelec.plot_massfrac   = 1
+pelec.plot_rhoy       = 0
+
+# PROBLEM: the ZND table (CGS), the shock at 10 Delta_i, three hot spots on it
+# at y = 12, 34, 60 Delta_i (the reference: 3 spots over its 93.8 Delta_i,
+# scaled to 70 Delta_i), radius 2.5 Delta_i, 10 p_0 and 10 T_0
+prob.znd_file    = ../../ZND1D/znd_davis.dat
+prob.x_shock     = 0.24
+prob.hs_y        = 0.288 0.816 1.44
+prob.hs_r        = 0.06
+prob.hs_p_factor = 10.0
+prob.hs_T_factor = 10.0
+
+# no embedded boundary
+eb2.geom_type = "all_regular"
+amrex.signal_handling = 0

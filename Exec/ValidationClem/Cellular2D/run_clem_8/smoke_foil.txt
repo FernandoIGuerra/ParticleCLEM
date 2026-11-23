@@ -1,0 +1,8 @@
+# numerical smoke foil: smoke_foil.bin, float32, one column of ny values per
+# cell of lab-frame travel, column k at x_lab = k dx; p in dyn/cm2
+ny 560
+dx 0.003
+dy 0.003
+D_CJ 180206
+p0 200000
+p_VN 5.85944e+06
